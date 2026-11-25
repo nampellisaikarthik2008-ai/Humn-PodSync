@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>PodSync — Mobile Earbud Receiver</title>
+  <link rel="stylesheet" href="./css/listen.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  
+  <div class="mobile-container">
+    
+    <!-- Top Header -->
+    <header class="mobile-header">
+      <div class="brand-row">
+        <div class="logo-badge">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
+            <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
+          </svg>
+        </div>
+        <div>
+          <h2>PodSync</h2>
+          <span class="user-id-tag" id="clientIdLabel">Connecting...</span>
+        </div>
+      </div>
+
+      <div class="sync-pill" id="syncStatusPill">
+        <span class="pill-dot"></span>
+        <span class="pill-text" id="syncStatusText">Syncing...</span>
+      </div>
+    </header>
+
+    <!-- Overlay: Tap to Start Audio (Required for iOS/Android AudioContext unlock) -->
+    <div class="unlock-overlay" id="unlockOverlay">
+      <div class="unlock-card">
+        <div class="earbud-icon-pulse">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
+            <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
+          </svg>
+        </div>
+        <h3>Join Audio Stream</h3>
+        <p>Make sure your Bluetooth earbuds are connected to this phone.</p>
+        <button class="join-btn" id="btnJoinSession">
+          <span>Connect & Start Audio</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Active Session Card -->
+    <main class="player-card" id="playerMain">
+      
+      <!-- Live Sync Animation Core -->
+      <div class="earbud-visualizer">
+        <div class="pulse-ring" id="pulseRing"></div>
+        <div class="driver-core">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="2"></circle>
+            <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"></path>
+          </svg>
+        </div>
+      </div>
+
+      <div class="track-meta">
+        <h3 id="listenerTrackTitle">Waiting for Host...</h3>
+        <p id="listenerTrackStatus">Connected to Master Clock</p>
+      </div>
+
+      <!-- Live Sync Stats Bar -->
+      <div class="stats-bar">
+        <div class="stat-item">
+          <span class="stat-label">Wi-Fi Ping</span>
+          <span class="stat-value" id="pingValue">-- ms</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-item">
+          <span class="stat-label">Clock Skew</span>
+          <span class="stat-value" id="offsetValue">-- ms</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-item">
+          <span class="stat-label">BT Offset</span>
+          <span class="stat-value" id="btOffsetText">150 ms</span>
+        </div>
+      </div>
+
+      <!-- TWS Earbuds Latency Calibrator -->
+      <div class="calibration-section">
+        <div class="calib-header">
+          <h4>Earbud Latency Calibrator</h4>
+          <span class="calib-badge" id="calibPresetName">AirPods</span>
+        </div>
+        <p class="calib-desc">Compensates for Bluetooth hardware delay across boAt, Noise, AirPods, etc.</p>
+
+        <!-- Quick Earbuds Presets -->
+        <div class="preset-pills">
+          <button class="preset-btn active" data-offset="140" data-name="AirPods">AirPods (~140ms)</button>
+          <button class="preset-btn" data-offset="260" data-name="boAt / Noise">boAt/Noise (~260ms)</button>
+          <button class="preset-btn" data-offset="190" data-name="Samsung">Galaxy (~190ms)</button>
+          <button class="preset-btn" data-offset="60" data-name="Gaming Mode">Low Latency (~60ms)</button>
+        </div>
+
+        <!-- Fine-tune Slider -->
+        <div class="slider-wrapper">
+          <div class="slider-labels">
+            <span>Fine-tune offset</span>
+            <span class="fine-val" id="fineVal">140 ms</span>
+          </div>
+          <input type="range" id="btFineSlider" min="0" max="450" step="5" value="140">
+        </div>
+
+        <button class="test-beep-btn" id="btnTestBeep">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H2v6h4l5 4V5z"></path><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+          <span>Test Earbud Sync Pulse</span>
+        </button>
+      </div>
+
+      <!-- Volume Slider -->
+      <div class="volume-container">
+        <label>Earbud Volume</label>
+        <input type="range" id="volumeSlider" min="0" max="1" step="0.05" value="1">
+      </div>
+
+    </main>
+
+  </div>
+
+  <script src="./js/sync-clock.js"></script>
+  <script src="./js/audio-engine.js"></script>
+  <script src="./js/listen.js"></script>
+</body>
+</html>

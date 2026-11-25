@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PodSync Hub — Multi-Earbud Audio Sync</title>
+  <link rel="stylesheet" href="./css/host.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <!-- Client-side QRCode fallback -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+</head>
+<body>
+  
+  <!-- File Protocol Warning Banner (Shows ONLY if opened as file:/// instead of http://localhost:3000) -->
+  <div id="fileProtocolWarning" class="file-warning hidden">
+    <div class="warning-content">
+      <strong>⚠️ You opened this file directly from disk (file:///)!</strong>
+      <span>PodSync requires the server. Please run <code>start.bat</code> and visit <a href="http://localhost:3000" target="_blank">http://localhost:3000</a></span>
+    </div>
+  </div>
+
+  <div class="app-container">
+    <!-- Top Bar -->
+    <header class="top-nav">
+      <div class="brand">
+        <div class="logo-icon">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
+            <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="logo-text">PodSync <span>HUB</span></h1>
+          <p class="tagline">Multicast Audio Broadcast & Earbud Sync Engine</p>
+        </div>
+      </div>
+
+      <div class="network-badge">
+        <div class="status-dot pulse" id="networkDot"></div>
+        <div class="network-details">
+          <span class="label">HOTSPOT / LAN</span>
+          <span class="ip-addr" id="activeIp">Detecting...</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workspace Grid -->
+    <main class="grid-layout">
+      
+      <!-- Left Column: Master Playback & Controls -->
+      <section class="panel media-panel">
+        <div class="panel-header">
+          <h2>Master Playback Stream</h2>
+          <span class="badge" id="playbackBadge">Ready</span>
+        </div>
+
+        <!-- Video Player Bar -->
+        <div class="video-bar-wrapper" id="videoBarWrapper">
+          <video id="hostVideoPlayer" muted playsinline></video>
+          <div class="video-placeholder" id="videoPlaceholder">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+              <polygon points="10 9 16 12 10 15 10 9" fill="currentColor"></polygon>
+            </svg>
+            <p>Video Bar — Share a YouTube Tab or load a Video (.mp4)</p>
+          </div>
+          <div class="video-overlay-controls">
+            <span class="video-mode-tag hidden" id="videoModeTag">SYNCED VIDEO</span>
+            <button class="video-fs-btn" id="btnFullscreenVideo" title="Fullscreen Video">⛶</button>
+          </div>
+        </div>
+
+        <!-- Sync Visualizer & Beat Flash -->
+        <div class="visualizer-container">
+          <div class="beat-flash-ring" id="beatIndicator">
+            <div class="inner-core">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+              </svg>
+            </div>
+          </div>
+          <div class="track-info">
+            <h3 id="currentTrackTitle">PodSync Audio Sync Demo</h3>
+            <p id="trackFormat">Stereo 48kHz • Master Clock Sync • Metronome Test Beat</p>
+          </div>
+        </div>
+
+        <!-- Timeline & Progress -->
+        <div class="timeline-box">
+          <input type="range" id="seekSlider" min="0" max="100" value="0" step="0.1">
+          <div class="time-readout">
+            <span id="currentTime">00:00</span>
+            <span id="totalDuration">00:15</span>
+          </div>
+        </div>
+
+        <!-- Master Playback Controls -->
+        <div class="playback-controls">
+          <button class="ctrl-btn btn-secondary" id="rewindBtn" title="Rewind 5s">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 19 2 12 11 5 11 19"></polygon><polygon points="22 19 13 12 22 5 22 19"></polygon></svg>
+          </button>
+          
+          <button class="ctrl-btn btn-primary" id="masterPlayBtn">
+            <svg id="playIcon" width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+            <svg id="pauseIcon" class="hidden" width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>
+          </button>
+
+          <button class="ctrl-btn btn-secondary" id="forwardBtn" title="Forward 5s">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 19 22 12 13 5 13 19"></polygon><polygon points="2 19 11 12 2 5 2 19"></polygon></svg>
+          </button>
+        </div>
+
+        <!-- Advanced Lip-Sync / Video Delay Compensation Slider -->
+        <div class="settings-card">
+          <div class="setting-title-row">
+            <div>
+              <h4>Video Lip-Sync Compensation Buffer</h4>
+              <p>Delays video on laptop screen so picture perfectly aligns with wireless earbuds delay.</p>
+            </div>
+            <span class="value-chip" id="videoDelayDisplay">300 ms</span>
+          </div>
+          <input type="range" id="videoDelaySlider" min="0" max="600" step="25" value="300">
+          <div class="slider-marks">
+            <span>0ms (Wired)</span>
+            <span>150ms (AirPods)</span>
+            <span>300ms (Budget TWS)</span>
+            <span>500ms</span>
+          </div>
+        </div>
+
+        <!-- Media Source Selection -->
+        <div class="media-selector-box">
+          <label>Audio / Video Source:</label>
+          <div class="source-options">
+            <button class="source-pill active" id="btnDemoSource">Built-in Sync Demo</button>
+            <button class="source-pill yt-tab-pill" id="btnShareTab">📺 Share YouTube Tab (Live)</button>
+            <label class="source-pill file-upload-pill">
+              <span>📁 Load Audio / Video File</span>
+              <input type="file" id="mediaFileInput" accept="audio/*,video/*" style="display:none;">
+            </label>
+          </div>
+          <div class="yt-url-row">
+            <input type="url" id="ytUrlInput" placeholder="Paste YouTube URL (https://youtube.com/watch?v=...) — requires yt-dlp">
+            <button id="btnLoadYt">Load YT</button>
+          </div>
+          <p id="ytStatusMsg" class="yt-status hidden"></p>
+        </div>
+      </section>
+
+      <!-- Right Column: Join QR Code & Connected Phones -->
+      <aside class="panel fleet-panel">
+        
+        <!-- QR Code Card -->
+        <div class="qr-card">
+          <div class="qr-wrapper" id="qrContainer">
+            <img id="qrCodeImg" alt="PodSync QR Code">
+            <canvas id="qrCanvas" class="hidden"></canvas>
+          </div>
+          <div class="qr-instructions">
+            <h3>Connect Any Smartphone</h3>
+            <p>1. Connect phone to Hotspot / Wi-Fi</p>
+            <p>2. Scan QR or open URL:</p>
+            <div class="url-copy-box">
+              <code id="listenerUrl">http://localhost:3000/listen.html</code>
+              <button id="copyUrlBtn">Copy</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Connected Listeners Fleet (P1 to P5+) -->
+        <div class="listeners-header">
+          <h3>Connected Receivers (<span id="clientCount">0</span>/8)</h3>
+          <span class="sub-label">Live Bluetooth telemetry</span>
+        </div>
+
+        <div class="listener-list" id="listenerList">
+          <!-- Placeholder when empty -->
+          <div class="empty-state" id="emptyClientsMsg">
+            <div class="empty-icon">📱</div>
+            <p>No phones connected yet</p>
+            <small>Scan QR code with iPhone or Android to join this session.</small>
+          </div>
+        </div>
+
+      </aside>
+
+    </main>
+
+  </div>
+
+  <script src="./js/sync-clock.js"></script>
+  <script src="./js/audio-engine.js"></script>
+  <script src="./js/host.js"></script>
+</body>
+</html>
