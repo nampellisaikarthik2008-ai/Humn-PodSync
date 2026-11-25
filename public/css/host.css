@@ -421,7 +421,8 @@ input[type="range"] {
   justify-content: center;
 }
 
-.video-bar-wrapper video {
+.video-bar-wrapper video,
+.video-bar-wrapper canvas {
   width: 100%;
   height: 100%;
   object-fit: contain;

@@ -35,6 +35,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Video Bar & YouTube Elements
   const videoBarWrapper = document.getElementById('videoBarWrapper');
   const hostVideoPlayer = document.getElementById('hostVideoPlayer');
+  const delayedVideoCanvas = document.getElementById('delayedVideoCanvas');
   const videoPlaceholder = document.getElementById('videoPlaceholder');
   const videoModeTag = document.getElementById('videoModeTag');
   const btnFullscreenVideo = document.getElementById('btnFullscreenVideo');
@@ -49,6 +50,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   let liveProcessor = null;
   let hasVideoFileLoaded = false;
   let videoPlayTimer = null;
+  let liveDelayRaf = null;
+  let liveFrameQueue = [];
 
   // Playback state
   let isPlaying = false;
@@ -205,11 +208,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (hasVideoFileLoaded && !liveStream) {
       if (isPlaying) {
         hostVideoPlayer.currentTime = currentPosition;
+        // startServerTimestamp is already the target ear-arrival time;
+        // slider (default 300ms) acts as a fine-tune trim (-300ms to +500ms)
         const leadMs = Math.max(0, state.startServerTimestamp - syncClock.getServerTime());
-        const lipSyncDelay = parseInt(videoDelaySlider.value) || 0;
+        const trimMs = (parseInt(videoDelaySlider.value) || 300) - 300;
+        const waitMs = Math.max(0, leadMs + trimMs);
         videoPlayTimer = setTimeout(() => {
           hostVideoPlayer.play().catch(() => {});
-        }, leadMs + lipSyncDelay);
+        }, waitMs);
       } else {
         hostVideoPlayer.pause();
         hostVideoPlayer.currentTime = currentPosition;
@@ -283,7 +289,63 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
+  function stopDelayedVideoLoop() {
+    if (liveDelayRaf) {
+      cancelAnimationFrame(liveDelayRaf);
+      liveDelayRaf = null;
+    }
+    liveFrameQueue = [];
+    delayedVideoCanvas.classList.add('hidden');
+    hostVideoPlayer.classList.remove('hidden');
+  }
+
+  function startDelayedVideoLoop() {
+    stopDelayedVideoLoop();
+    const ctx = delayedVideoCanvas.getContext('2d');
+    let lastCaptureTime = 0;
+
+    function tick(now) {
+      if (!liveStream) return;
+      const delayMs = parseInt(videoDelaySlider.value) || 0;
+
+      if (delayMs === 0) {
+        delayedVideoCanvas.classList.add('hidden');
+        hostVideoPlayer.classList.remove('hidden');
+        liveFrameQueue = [];
+      } else {
+        hostVideoPlayer.classList.add('hidden');
+        delayedVideoCanvas.classList.remove('hidden');
+
+        if (hostVideoPlayer.videoWidth > 0 && now - lastCaptureTime >= 30) {
+          lastCaptureTime = now;
+          const offscreen = document.createElement('canvas');
+          offscreen.width = hostVideoPlayer.videoWidth;
+          offscreen.height = hostVideoPlayer.videoHeight;
+          offscreen.getContext('2d').drawImage(hostVideoPlayer, 0, 0);
+          liveFrameQueue.push({ time: now, canvas: offscreen });
+        }
+
+        // Draw frame that matches target delay
+        const targetTime = now - delayMs;
+        let frameToDraw = null;
+        while (liveFrameQueue.length > 0 && liveFrameQueue[0].time <= targetTime) {
+          frameToDraw = liveFrameQueue.shift();
+        }
+        if (frameToDraw) {
+          if (delayedVideoCanvas.width !== frameToDraw.canvas.width) {
+            delayedVideoCanvas.width = frameToDraw.canvas.width;
+            delayedVideoCanvas.height = frameToDraw.canvas.height;
+          }
+          ctx.drawImage(frameToDraw.canvas, 0, 0);
+        }
+      }
+      liveDelayRaf = requestAnimationFrame(tick);
+    }
+    liveDelayRaf = requestAnimationFrame(tick);
+  }
+
   function stopLiveTabShare() {
+    stopDelayedVideoLoop();
     if (liveProcessor) {
       liveProcessor.disconnect();
       liveProcessor = null;
@@ -346,6 +408,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       btnShareTab.classList.add('streaming');
       btnShareTab.textContent = '⏹ Stop Tab Share';
       currentTrackTitle.textContent = 'Live YouTube / Tab Stream';
+      startDelayedVideoLoop();
 
       // Notify phones that live stream started
       if (ws && ws.readyState === WebSocket.OPEN) {
@@ -356,11 +419,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         }));
       }
 
-      // Capture PCM audio and stream to phones
+      // Capture PCM audio and stream to phones (2048 samples = ~42ms low-latency)
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       liveAudioCtx = new AudioContextClass();
       const source = liveAudioCtx.createMediaStreamSource(stream);
-      liveProcessor = liveAudioCtx.createScriptProcessor(4096, 1, 1);
+      liveProcessor = liveAudioCtx.createScriptProcessor(2048, 1, 1);
 
       liveProcessor.onaudioprocess = (e) => {
         if (!ws || ws.readyState !== WebSocket.OPEN) return;
@@ -379,7 +442,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         ws.send(JSON.stringify({
           type: 'live_audio_chunk',
           sampleRate: liveAudioCtx.sampleRate,
-          timestamp: syncClock.getServerTime() + 300,
+          timestamp: syncClock.getServerTime() + 150,
           pcm: btoa(binary)
         }));
       };

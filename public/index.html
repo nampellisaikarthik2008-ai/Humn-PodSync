@@ -59,6 +59,7 @@
         <!-- Video Player Bar -->
         <div class="video-bar-wrapper" id="videoBarWrapper">
           <video id="hostVideoPlayer" muted playsinline></video>
+          <canvas id="delayedVideoCanvas" class="hidden"></canvas>
           <div class="video-placeholder" id="videoPlaceholder">
             <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
               <rect x="2" y="4" width="20" height="16" rx="2"></rect>
@@ -123,12 +124,12 @@
             </div>
             <span class="value-chip" id="videoDelayDisplay">300 ms</span>
           </div>
-          <input type="range" id="videoDelaySlider" min="0" max="600" step="25" value="300">
+          <input type="range" id="videoDelaySlider" min="0" max="800" step="25" value="300">
           <div class="slider-marks">
-            <span>0ms (Wired)</span>
-            <span>150ms (AirPods)</span>
-            <span>300ms (Budget TWS)</span>
-            <span>500ms</span>
+            <span>0ms (Live)</span>
+            <span>200ms (AirPods)</span>
+            <span>350ms (TWS)</span>
+            <span>800ms (High Lag)</span>
           </div>
         </div>
 
