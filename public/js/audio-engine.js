@@ -190,10 +190,10 @@ class AudioEngine {
     source.connect(this.gainNode);
 
     const now = this.audioCtx.currentTime;
-    // Schedule with Bluetooth earbud compensation on first chunk or after gap
-    if (this.nextLivePlayTime < now || this.nextLivePlayTime > now + 1.0) {
+    // Schedule with Bluetooth earbud compensation on first chunk or after drift
+    if (this.nextLivePlayTime < now || this.nextLivePlayTime > now + 0.35) {
       const serverNow = this.syncClock.getServerTime();
-      const targetLocalDelaySec = Math.max(0.05, (serverTimestamp - this.btDelayOffsetMs - serverNow) / 1000);
+      const targetLocalDelaySec = Math.max(0.02, (serverTimestamp - this.btDelayOffsetMs - serverNow) / 1000);
       this.nextLivePlayTime = now + targetLocalDelaySec;
     }
 

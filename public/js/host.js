@@ -419,11 +419,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         }));
       }
 
-      // Capture PCM audio and stream to phones (2048 samples = ~42ms low-latency)
+      // Capture PCM audio and stream to phones (1024 samples = ~21ms ultra-low latency)
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       liveAudioCtx = new AudioContextClass();
       const source = liveAudioCtx.createMediaStreamSource(stream);
-      liveProcessor = liveAudioCtx.createScriptProcessor(2048, 1, 1);
+      liveProcessor = liveAudioCtx.createScriptProcessor(1024, 1, 1);
 
       liveProcessor.onaudioprocess = (e) => {
         if (!ws || ws.readyState !== WebSocket.OPEN) return;
@@ -442,7 +442,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         ws.send(JSON.stringify({
           type: 'live_audio_chunk',
           sampleRate: liveAudioCtx.sampleRate,
-          timestamp: syncClock.getServerTime() + 150,
+          timestamp: syncClock.getServerTime() + 60,
           pcm: btoa(binary)
         }));
       };
@@ -460,7 +460,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
-  // Load YouTube URL via Server (yt-dlp)
+  // Load YouTube URL directly (Node extractor)
+  ytUrlInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') btnLoadYt.click();
+  });
+
   btnLoadYt.addEventListener('click', async () => {
     const url = ytUrlInput.value.trim();
     if (!url) return;
@@ -483,7 +487,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       stopLiveTabShare();
       hasVideoFileLoaded = true;
-      hostVideoPlayer.src = data.trackUrl;
+      hostVideoPlayer.src = data.videoUrl || data.trackUrl;
       hostVideoPlayer.onloadedmetadata = () => {
         if (isFinite(hostVideoPlayer.duration)) {
           duration = hostVideoPlayer.duration;

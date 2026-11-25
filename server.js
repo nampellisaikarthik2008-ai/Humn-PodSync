@@ -5,7 +5,9 @@ const path = require('path');
 const os = require('os');
 const fs = require('fs');
 const QRCode = require('qrcode');
-const { execFile } = require('child_process');
+const { Ytdl, parseVideoId } = require('@distube/ytdl-core');
+
+const ytdl = new Ytdl();
 
 const app = express();
 const server = http.createServer(app);
@@ -115,32 +117,68 @@ app.post('/api/upload', express.raw({ type: '*/*', limit: '150mb' }), (req, res)
   }
 });
 
-// API: Download YouTube Video via yt-dlp (if installed)
-app.post('/api/youtube', (req, res) => {
+// API: Direct YouTube Video + Audio extraction via @distube/ytdl-core (Zero external binaries)
+app.post('/api/youtube', async (req, res) => {
   const { url } = req.body || {};
-  if (!url || !/^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(url)) {
+  if (!url || !/^https?:\/\/(www\.)?(youtube\.com|youtu\.be|music\.youtube\.com)\//i.test(url)) {
     return res.status(400).json({ error: 'Please provide a valid YouTube URL.' });
   }
 
-  const outFile = `yt_${Date.now()}.mp4`;
-  const outPath = path.join(mediaDir, outFile);
+  try {
+    const info = await ytdl.getInfo(url);
+    const videoId = info.videoDetails.videoId || parseVideoId(url) || String(Date.now());
+    const title = info.videoDetails.title || 'YouTube Video';
 
-  execFile('yt-dlp', ['-f', 'best[ext=mp4]/best', '--no-playlist', '-o', outPath, url], { timeout: 120000 }, (err) => {
-    if (err) {
-      const notInstalled = err.code === 'ENOENT';
-      return res.status(notInstalled ? 501 : 500).json({
-        code: notInstalled ? 'YT_DLP_MISSING' : 'YT_DLP_FAILED',
-        error: notInstalled
-          ? 'yt-dlp is not installed on this PC. Use "Share YouTube Tab" instead (works instantly with zero setup), or install yt-dlp via: winget install yt-dlp'
-          : `Failed to fetch YouTube video: ${err.message}`
-      });
-    }
+    const audioFile = `yt_${videoId}_a.m4a`;
+    const videoFile = `yt_${videoId}_v.mp4`;
+    const audioPath = path.join(mediaDir, audioFile);
+    const videoPath = path.join(mediaDir, videoFile);
+
+    const downloadToFile = (filterFn, destPath, fallbackFilter) => new Promise(async (resolve, reject) => {
+      if (fs.existsSync(destPath) && fs.statSync(destPath).size > 5000) {
+        return resolve();
+      }
+      try {
+        let format = info.formats.find(filterFn);
+        if (!format && fallbackFilter) format = info.formats.find(fallbackFilter);
+        if (!format) return reject(new Error('No compatible stream format found'));
+
+        const stream = await ytdl.download(url, { filter: (f) => f.itag === format.itag });
+        const wsFile = fs.createWriteStream(destPath);
+        stream.pipe(wsFile);
+        wsFile.on('finish', resolve);
+        stream.on('error', (e) => { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); reject(e); });
+        wsFile.on('error', (e) => { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); reject(e); });
+      } catch (e) {
+        reject(e);
+      }
+    });
+
+    console.log(`[PodSync] Fetching YouTube media: ${title}...`);
+    await Promise.all([
+      downloadToFile(
+        f => f.hasAudio && !f.hasVideo && f.container === 'mp4',
+        audioPath,
+        f => f.hasAudio
+      ),
+      downloadToFile(
+        f => f.hasVideo && !f.hasAudio && f.container === 'mp4' && (f.mimeType || '').includes('avc1'),
+        videoPath,
+        f => f.hasVideo && f.container === 'mp4'
+      )
+    ]);
+
+    console.log(`[PodSync] Ready for synced playback: ${title}`);
     res.json({
-      trackName: 'YouTube Video',
-      trackUrl: `/media/${encodeURIComponent(outFile)}`,
+      trackName: title,
+      trackUrl: `/media/${encodeURIComponent(audioFile)}`,
+      videoUrl: `/media/${encodeURIComponent(videoFile)}`,
       isVideo: true
     });
-  });
+  } catch (err) {
+    console.error('[PodSync] YouTube error:', err);
+    res.status(500).json({ error: `Could not load YouTube video: ${err.message}` });
+  }
 });
 
 // API: List local media
