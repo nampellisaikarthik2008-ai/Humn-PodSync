@@ -25,6 +25,14 @@ class AudioEngine {
     this.scheduledTimer = null;
     this.wakeLock = null;
     this.nextLivePlayTime = 0;
+
+    // Streaming HTML5 Audio mode for large MP4/WebM files (avoids decodeAudioData OOM)
+    this.streamAudioEl = new Audio();
+    this.streamAudioEl.preload = 'auto';
+    this.streamAudioEl.playsInline = true;
+    this.useStreamMode = false;
+    this.pllInterval = null;
+    this.streamTimer = null;
   }
 
   async initAudioContext() {
@@ -37,6 +45,12 @@ class AudioEngine {
 
     if (this.audioCtx.state === 'suspended') {
       await this.audioCtx.resume();
+    }
+
+    // Unlock HTML5 streaming audio element on iOS/Android user gesture
+    if (this.streamAudioEl && !this.streamAudioEl.src) {
+      this.streamAudioEl.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+      this.streamAudioEl.play().then(() => this.streamAudioEl.pause()).catch(() => {});
     }
 
     // Request screen wake lock if available
@@ -55,6 +69,9 @@ class AudioEngine {
     if (this.gainNode) {
       this.gainNode.gain.setValueAtTime(val, this.audioCtx.currentTime);
     }
+    if (this.streamAudioEl) {
+      this.streamAudioEl.volume = val;
+    }
   }
 
   setBtDelayOffset(ms) {
@@ -63,26 +80,71 @@ class AudioEngine {
   }
 
   async loadTrack(url) {
-    if (this.currentTrackUrl === url && this.audioBuffer) {
-      return this.audioBuffer;
+    if (this.currentTrackUrl === url && this.isLoaded) {
+      return this.audioBuffer || true;
     }
 
     this.isLoading = true;
+    this.isLoaded = false;
     this.currentTrackUrl = url;
+    this.audioBuffer = null;
+
+    // Check if video container (.mp4/.webm/.mov) or large file (>10MB) -> stream via HTTP Range
+    let shouldStream = /\.(mp4|webm|mov|m4v)(\?|$)/i.test(url);
+    if (!shouldStream) {
+      try {
+        const headRes = await fetch(url, { method: 'HEAD' });
+        const len = parseInt(headRes.headers.get('content-length') || '0', 10);
+        if (len > 10 * 1024 * 1024) shouldStream = true;
+      } catch (e) {}
+    }
+
+    if (shouldStream) {
+      return this._loadStreamTrack(url);
+    }
 
     try {
       const response = await fetch(url);
       const arrayBuffer = await response.arrayBuffer();
       await this.initAudioContext();
       this.audioBuffer = await this.audioCtx.decodeAudioData(arrayBuffer);
+      this.useStreamMode = false;
       this.isLoaded = true;
       this.isLoading = false;
       return this.audioBuffer;
     } catch (err) {
-      this.isLoading = false;
-      console.error('Failed to load/decode audio:', err);
-      throw err;
+      console.warn('[AudioEngine] decodeAudioData failed, falling back to streaming <audio>:', err.message);
+      return this._loadStreamTrack(url);
     }
+  }
+
+  _loadStreamTrack(url) {
+    return new Promise((resolve, reject) => {
+      this.useStreamMode = true;
+      this.streamAudioEl.src = url;
+      this.streamAudioEl.load();
+
+      const onReady = () => {
+        cleanup();
+        this.isLoaded = true;
+        this.isLoading = false;
+        resolve(true);
+      };
+      const onErr = () => {
+        cleanup();
+        this.isLoading = false;
+        reject(new Error('Failed to load streaming media'));
+      };
+      const cleanup = () => {
+        this.streamAudioEl.removeEventListener('canplay', onReady);
+        this.streamAudioEl.removeEventListener('loadedmetadata', onReady);
+        this.streamAudioEl.removeEventListener('error', onErr);
+      };
+
+      this.streamAudioEl.addEventListener('canplay', onReady);
+      this.streamAudioEl.addEventListener('loadedmetadata', onReady);
+      this.streamAudioEl.addEventListener('error', onErr);
+    });
   }
 
   /**
@@ -91,6 +153,15 @@ class AudioEngine {
    * @param {number} startPositionSec - Offset position inside the track (seconds)
    */
   async scheduleSyncPlay(startServerTimestamp, startPositionSec = 0) {
+    if (!this.isLoaded) {
+      console.warn('Cannot schedule play: Track not loaded yet');
+      return;
+    }
+
+    if (this.useStreamMode) {
+      return this._scheduleStreamSyncPlay(startServerTimestamp, startPositionSec);
+    }
+
     if (!this.audioBuffer || !this.audioCtx) {
       console.warn('Cannot schedule play: AudioBuffer not loaded yet');
       return;
@@ -147,7 +218,63 @@ class AudioEngine {
     }
   }
 
+  _scheduleStreamSyncPlay(startServerTimestamp, startPositionSec = 0) {
+    this.stop();
+
+    const getExpectedPos = () => {
+      const serverNow = this.syncClock.getServerTime();
+      const effectiveDispatch = startServerTimestamp - this.btDelayOffsetMs;
+      return startPositionSec + ((serverNow - effectiveDispatch) / 1000);
+    };
+
+    const startStreamNow = () => {
+      const targetPos = Math.max(0, getExpectedPos());
+      this.streamAudioEl.currentTime = targetPos;
+      this.streamAudioEl.playbackRate = 1.0;
+      this.streamAudioEl.play().catch(err => console.warn('[StreamPlay]', err));
+      this.isPlaying = true;
+
+      // PLL drift correction loop
+      this.pllInterval = setInterval(() => {
+        if (!this.isPlaying || this.streamAudioEl.paused) return;
+        const expected = getExpectedPos();
+        const drift = this.streamAudioEl.currentTime - expected;
+        if (Math.abs(drift) > 0.25) {
+          this.streamAudioEl.currentTime = Math.max(0, expected);
+          this.streamAudioEl.playbackRate = 1.0;
+        } else if (drift > 0.035) {
+          this.streamAudioEl.playbackRate = 0.97;
+        } else if (drift < -0.035) {
+          this.streamAudioEl.playbackRate = 1.03;
+        } else {
+          this.streamAudioEl.playbackRate = 1.0;
+        }
+      }, 250);
+    };
+
+    const initialPos = getExpectedPos();
+    if (initialPos < 0) {
+      this.streamTimer = setTimeout(startStreamNow, Math.abs(initialPos) * 1000);
+    } else {
+      startStreamNow();
+    }
+  }
+
   stop() {
+    if (this.streamTimer) {
+      clearTimeout(this.streamTimer);
+      this.streamTimer = null;
+    }
+    if (this.pllInterval) {
+      clearInterval(this.pllInterval);
+      this.pllInterval = null;
+    }
+    if (this.streamAudioEl) {
+      try {
+        this.streamAudioEl.pause();
+        this.streamAudioEl.playbackRate = 1.0;
+      } catch (e) {}
+    }
     if (this.currentSource) {
       try {
         this.currentSource.stop();
